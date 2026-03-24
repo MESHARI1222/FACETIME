@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لبسي - وجه لوجه | FaceTime</title>
+    <script src="https://unpkg.com/peerjs@1.3.2/dist/peerjs.min.js"></script>
+    <style>
+        :root { --p: #000; --s: #fff; --ok: #1e8e3e; --err: #d93025; --g: #f4f4f4; }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body { background: #1a1a1a; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
+        
+        /* حاوية الفيديو الرئيسية */
+        .video-grid { position: relative; width: 90%; max-width: 900px; height: 60vh; background: #000; border-radius: 25px; overflow: hidden; box-shadow: 0 15px 50px rgba(0,0,0,0.6); border: 2px solid #333; }
+        
+        /* فيديو الطرف الثاني (كبير وملء الشاشة) */
+        #remote-video { width: 100%; height: 100%; object-fit: cover; background: #222; }
+        
+        /* فيديو العميل (صغير في الزاوية) */
+        #local-video { position: absolute; bottom: 20px; right: 20px; width: 160px; height: 220px; background: #333; border-radius: 20px; border: 3px solid #fff; object-fit: cover; z-index: 10; box-shadow: 0 5px 15px rgba(0,0,0,0.3); transition: 0.3s; }
+        @media (max-width: 600px) { #local-video { width: 100px; height: 140px; } }
+
+        /* منطقة الأزرار والبيانات */
+        .id-panel { width: 90%; max-width: 900px; background: #fff; color: #000; padding: 20px; border-radius: 15px; margin-top: 20px; text-align: center; }
+        input { padding: 12px; border: 1px solid #ddd; border-radius: 8px; width: 100%; max-width: 300px; text-align: center; font-size: 1rem; }
+        .btn { padding: 12px 25px; border-radius: 8px; border: none; cursor: pointer; font-weight: bold; margin-right: 10px; transition: 0.2s; }
+        .btn-green { background: var(--ok); color: white; }
+        .btn-red { background: var(--err); color: white; }
+        .btn:hover { opacity: 0.8; }
+
+        .call-controls { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); display: flex; gap: 20px; z-index: 20; display: none; }
+        .btn-end { background: #d93025; color: white; padding: 15px 30px; border-radius: 50px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <h1 style="color:var(--s); margin-bottom:20px;">لبسي | FaceTime</h1>
+
+    <div class="video-grid">
+        <video id="local-video" autoplay playsinline muted></video>
+        <video id="remote-video" autoplay playsinline></video>
+        
+        <div class="call-controls" id="controls">
+            <button class="btn btn-end" onclick="endCall()">📵 إنهاء</button>
+        </div>
+    </div>
+
+    <div class="id-panel" id="id-panel">
+        <h3 id="status" style="color:#888;">🟢 جاري تشغيل النظام...</h3>
+        
+        <div style="margin: 15px 0;">
+            <p style="font-size:12px; color:#555;">أرسل هذا الرمز لخويك عشان يتصل عليك:</p>
+            <div id="my-peer-id" style="font-size: 1.5rem; font-weight: bold; background: #f0f2f5; padding: 10px; border-radius: 8px; display: inline-block;">---</div>
+        </div>
+
+        <div style="margin-top: 15px;">
+            <p style="font-size:12px; color:#555;">أو الصق رمز خويك هنا عشان تتصل عليه:</p>
+            <input type="text" id="friend-peer-id" placeholder="رمز أحمد حمد...">
+            <button class="btn btn-green" onclick="callFriend()">📞 اتصـال</button>
+        </div>
+    </div>
+
+    <script>
+        const localVideo = document.getElementById('local-video');
+        const remoteVideo = document.getElementById('remote-video');
+        const statusText = document.getElementById('status');
+        const myIdDisplay = document.getElementById('my-peer-id');
+        const panel = document.getElementById('id-panel');
+        const controls = document.getElementById('controls');
+
+        let localStream;
+        let currentCall;
+        let peer;
+
+        // 1. تشغيل الكاميرا فوراً وفتح الـ Peer السحري
+        async function init() {
+            try {
+                // طلب السماح للكاميرا والمايك
+                localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+                localVideo.srcObject = localStream;
+                statusText.innerText = "🟡 الكاميرا جاهزة، جاري إنشاء الرمز...";
+
+                // إنشاء الـ Peer للربط (نسخدم خادم PeerJS المجاني للتجربة)
+                peer = new Peer({ debug: 2 });
+
+                // لما يتولد الرمز السحري حقك
+                peer.on('open', (id) => {
+                    statusText.innerText = "🟢 الرمز السحري جاهز! أرسله لخويك";
+                    myIdDisplay.innerText = id;
+                });
+
+                // 2. استقبال الاتصال (لما أحمد حمد يتصل عليك)
+                peer.on('call', (call) => {
+                    statusText.innerText = "🟡 اتصال وارد...";
+                    currentCall = call;
+                    
+                    if(confirm("يا مشاري، في اتصال وارد! هل تقبل؟")) {
+                        // رد على المكالمة بفيديو الكاميرا حقتك
+                        call.answer(localStream);
+                        statusText.innerText = "🟢 الاتصال جاري وجه لوجه...";
+                        
+                        // استقبال فيديو أحمد حمد وعرضه
+                        call.on('stream', (friendStream) => {
+                            remoteVideo.srcObject = friendStream;
+                            remoteStream = friendStream;
+                        });
+                        
+                        showCallView();
+                    } else {
+                        call.close();
+                        statusText.innerText = "🔴 تم رفض الاتصال";
+                    }
+                });
+
+            } catch (err) {
+                console.error("خطأ: ", err);
+                statusText.innerText = "🔴 خطأ في الوصول للكاميرا، تأكد من الإعدادات";
+                alert("ما قدرت أفتح الكاميرا، تأكد من الإعدادات يا بطل!");
+            }
+        }
+
+        // 3. الاتصال بخويك (لما مشاري يضغط "اتصال")
+        function callFriend() {
+            const friendId = document.getElementById('friend-peer-id').value;
+            if(!friendId) return alert("لصق رمز خويك أولاً!");
+
+            if(friendId === peer.id) return alert("ما تقدر تتصل على نفسك يا بطل! هههههه🤣");
+
+            statusText.innerText = "🟡 جاري الاتصال بأحمد حمد...";
+            
+            // الاتصال بخويك وإرسال فيديوك له
+            currentCall = peer.call(friendId, localStream);
+            
+            // استقبال فيديو أحمد حمد وعرضه
+            currentCall.on('stream', (friendStream) => {
+                remoteVideo.srcObject = friendStream;
+                remoteStream = friendStream;
+                statusText.innerText = "🟢 الاتصال جاري وجه لوجه...";
+            });
+
+            showCallView();
+        }
+
+        // إنهاء المكالمة
+        function endCall() {
+            if(currentCall) currentCall.close();
+            if(remoteStream) remoteStream.getTracks().forEach(track => track.stop());
+            remoteVideo.srcObject = null;
+            hideCallView();
+            location.reload(); // إعادة تشغيل التطبيق للجاهزية مرة ثانية
+        }
+
+        // تغيير طريقة العرض أثناء المكالمة
+        function showCallView() {
+            panel.style.display = 'none';
+            controls.style.display = 'flex';
+        }
+        function hideCallView() {
+            panel.style.display = 'block';
+            controls.style.display = 'none';
+        }
+
+        // تشغيل النظام فوراً
+        init();
+    </script>
+</body>
+</html>
